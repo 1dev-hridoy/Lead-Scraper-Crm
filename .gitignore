@@ -1,0 +1,21 @@
+# Lead CRM — never commit local state, credentials or generated files.
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# Local database + logs + run state (generated on first run).
+data/
+*.log
+app.pid
+config.json
+.env
+
+# Playwright browsers (installed by run.sh / the Docker build).
+ms-playwright/
+
+# The Baileys gateway session — whoever holds this folder IS that
+# WhatsApp number. Never copy or share it.
+wa-gateway/auth/
+wa-gateway/node_modules/
+node_modules/

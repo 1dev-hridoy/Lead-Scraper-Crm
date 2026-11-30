@@ -1,0 +1,60 @@
+LeadCRM Source-Available License
+Version 1.0 — 30 November 2026
+Copyright (c) 2026 Utility BD
+
+1. What this license is
+
+   This is a source-available license, not an open-source license.
+   You may read the source code and run the software yourself.
+   Some rights that open-source licenses usually grant — reselling the
+   software, removing its branding, or selling it as a service to
+   others — are NOT granted here.
+
+2. What you MAY do
+
+   (a) Use the software for your own business, free of charge.
+   (b) Run it on your own server or computer (self-hosting).
+   (c) Copy it for your own use, and make backups.
+   (d) Modify it for your own use, to fit your own business.
+
+3. What you may NOT do
+
+   (a) Branding. You must keep the "LeadCRM" name, logo, and every
+       attribution or "Powered by LeadCRM" notice exactly as they are.
+       You may not remove, hide, alter, or replace any branding, logo,
+       or attribution in the software or its user interface.
+   (b) Resale. You may not sell, resell, rent, lease, sublicense, or
+       redistribute the software, or any modified version of it,
+       whether for money or for free.
+   (c) Hosted service. You may not offer the software, or a modified
+       version of it, as a hosted service, SaaS, or platform to third
+       parties.
+   (d) Redistribution. You may not share or publish modified versions
+       of the software. Your modifications are for your own use only.
+
+4. Who these rules bind
+
+   Sections 2 and 3 bind everyone except the copyright holder
+   (Utility BD). The copyright holder keeps the exclusive right to
+   sell, host, rebrand, and license the software commercially.
+
+5. Termination
+
+   If you break any term of this license, your rights under it end
+   automatically. The copyright holder may also ask you to stop using
+   the software.
+
+6. No warranty
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+   NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE
+   FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+   CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+   WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+7. Keep this notice
+
+   This license and the copyright notice above must stay in every copy
+   of the software, in whole or in part.

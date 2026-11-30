@@ -1,0 +1,46 @@
+services:
+    app:
+        build: .
+        ports:
+            - "8090:8090"
+        environment:
+            LEADCRM_HOST: 0.0.0.0
+            LEADCRM_PORT: 8090
+            LEADCRM_DATABASE_URL: postgresql://leadcrm:${POSTGRES_PASSWORD:-leadcrm-pass}@db:5432/leadcrm
+        depends_on:
+            db:
+                condition: service_healthy
+            waha:
+                condition: service_started
+        volumes:
+            - ./data:/app/data
+        restart: unless-stopped
+
+    db:
+        image: postgres:16
+        environment:
+            POSTGRES_USER: leadcrm
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-leadcrm-pass}
+            POSTGRES_DB: leadcrm
+        volumes:
+            - pgdata:/var/lib/postgresql/data
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U leadcrm -d leadcrm"]
+            interval: 5s
+            timeout: 5s
+            retries: 12
+        restart: unless-stopped
+
+    waha:
+        image: devlikeapro/waha
+        ports:
+            - "3000:3000"
+        environment:
+            WAHA_API_KEY: ${WAHA_API_KEY:-leadcrm-local-key}
+        volumes:
+            - waha_sessions:/app/.sessions
+        restart: unless-stopped
+
+volumes:
+    pgdata:
+    waha_sessions:

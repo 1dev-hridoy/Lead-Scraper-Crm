@@ -1,0 +1,15 @@
+{
+    "dependencies": {
+        "@whiskeysockets/baileys": "latest",
+        "express": "^4.21.0",
+        "qrcode": "^1.5.3"
+    },
+    "description": "Baileys WhatsApp gateway for the Lead CRM — QR connect + send API on localhost only.",
+    "main": "server.js",
+    "name": "wa-gateway",
+    "private": true,
+    "scripts": {
+        "start": "node server.js"
+    },
+    "version": "1.0.0"
+}
