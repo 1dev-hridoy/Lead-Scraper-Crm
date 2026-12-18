@@ -22,6 +22,8 @@ from leadcrm import gaps, health as sys_health
 from leadcrm import gateway
 from leadcrm import jobs as job_runner
 from leadcrm import number_types, store, templates, waha, webhook, whatsapp
+from leadcrm import product_types
+from leadcrm.countries import COUNTRIES, country_options
 from leadcrm.phones import normalize_bd_phone
 
 STATUSES = ["new", "contacted", "replied", "qualified", "dead", "opted_out"]
@@ -296,6 +298,11 @@ LEAD_COLUMNS = [
     {"name": "niche", "label": "Niche", "field": "niche"},
     {"name": "rating", "label": "★", "field": "rating"},
     {"name": "status", "label": "Status", "field": "status"},
+    {"name": "score", "label": "Score", "field": "score"},
+    {"name": "score_tier", "label": "Tier", "field": "score_tier"},
+    {"name": "country", "label": "Country", "field": "country"},
+    {"name": "product_type", "label": "Product type",
+     "field": "product_type"},
 ]
 
 
@@ -307,7 +314,9 @@ def leads_page():
         try:
             table.rows = store.get_leads(
                 search=search.value, status=status_sel.value or "",
-                niche=niche_in.value or "")
+                niche=niche_in.value or "",
+                country=country_sel.value or "",
+                tier=tier_sel.value or "")
             table.update()
         except Exception as e:  # noqa: BLE001 — refresh must not kill the page
             ui.notify(f"refresh failed: {e}", type="negative")
@@ -316,6 +325,12 @@ def leads_page():
         search = ui.input("Search name / phone / address").classes("w-64")
         status_sel = ui.select([""] + STATUSES, value="", label="Status").classes("w-40")
         niche_in = ui.input("Niche").classes("w-40")
+        country_sel = ui.select({"": "All countries",
+                                 **country_options()},
+                                value="", label="Country").classes("w-48")
+        tier_sel = ui.select({"": "All tiers", "hot": "Hot",
+                              "warm": "Warm", "cold": "Cold"},
+                             value="", label="Lead tier").classes("w-36")
         ui.button("Search", on_click=refresh)
     with ui.row().classes("items-center gap-2 mt-2"):
         ui.label("Export the filtered leads:").classes("text-sm text-gray-500")
@@ -326,7 +341,8 @@ def leads_page():
     def export_leads(kind):
         rows = store.get_leads(
             search=search.value, status=status_sel.value or "",
-            niche=niche_in.value or "", limit=5000)
+            niche=niche_in.value or "", country=country_sel.value or "",
+            tier=tier_sel.value or "", limit=5000)
         if not rows:
             ui.notify("Nothing to export — no leads match these filters",
                       type="warning")
@@ -578,7 +594,10 @@ def jobs_page():
             source_sel.value, max_results,
             area=area_in.value.strip(), min_rating=min_rating,
             min_reviews=min_reviews, has_phone_only=phone_only.value,
-            number_type=(number_type_sel.value or "all"))
+            number_type=(number_type_sel.value or "all"),
+            country=country_sel.value or "BD",
+            product_type=product_type_in.value.strip(),
+            areas=areas_in.value.strip())
         ok, msg = job_runner.start_job(job_id)
         ui.notify(msg, type="positive" if ok else "negative")
         refresh()
@@ -588,20 +607,58 @@ def jobs_page():
         ui.notify(msg, type="positive" if ok else "warning")
 
     with ui.card().classes("w-full mt-2"):
-        with ui.row().classes("items-end gap-2"):
-            query_in = ui.input("Search for", value="pharmacy").classes("w-48")
+        ui.label("Find leads by product type").classes("font-bold")
+        ui.label("Describe the type of SaaS product, pick a country and"
+                 " city, then build the search. The target businesses"
+                 " and keywords are filled in for you and stay editable"
+                 " before you scrape.").classes("text-sm text-gray-500")
+        with ui.row().classes("items-end gap-2 mt-2"):
+            product_type_in = ui.input(
+                "Product type",
+                placeholder="e.g. HRIS / HR software, pharmacy software,"
+                            " repair shop software, chat commerce,"
+                            " or describe any SaaS").classes("w-96")
+            country_sel = ui.select(country_options(), value="BD",
+                                    label="Country").classes("w-52")
             city_in = ui.input("City", value="Dhaka").classes("w-40")
+            ui.button("Build search", on_click=lambda: build_search())
+        derived_lbl = ui.label("").classes("text-sm text-teal-400")
+        with ui.row().classes("items-end gap-2 mt-2"):
+            query_in = ui.textarea(
+                "Search keywords (one per line, editable)",
+                value="pharmacy").classes("w-72")
             area_in = ui.input("Area (optional)", value="").classes("w-40")
-            niche_in = ui.input("Niche", value="pharmacy").classes("w-40")
-            product_in = ui.input("Product", value="Pharmacy OS").classes("w-40")
+            areas_in = ui.textarea(
+                "More areas (one per line, optional)").classes("w-56")
+            niche_in = ui.input("Niche", value="").classes("w-36")
+            product_in = ui.input("Product", value="").classes("w-36")
             source_sel = ui.select(
-                {"all": "All (Maps + OSM + Web)",
+                {"all": "All sources",
                  "maps": "Google Maps", "osm": "OpenStreetMap",
-                 "web": "Web search", "places": "Google Places API",
-                 "demo": "Demo"},
-                value="all", label="Source").classes("w-56")
+                 "web": "Web search", "directory": "Directories",
+                 "jobs": "Job postings (hiring signal)",
+                 "places": "Google Places API", "demo": "Demo"},
+                value="all", label="Source").classes("w-60")
             max_in = ui.input("Max results", value="100").classes("w-28")
-        ui.label("All = Google Maps + OpenStreetMap + web search — free, no"
+
+        def build_search():
+            plan = product_types.derive(product_type_in.value,
+                                        country_sel.value or "BD",
+                                        city_in.value.strip())
+            query_in.value = chr(10).join(plan["keywords"])
+            niche_in.value = plan["family"]
+            product_in.value = product_type_in.value.strip()
+            if not city_in.value.strip():
+                city_in.value = plan["city"]
+            derived_lbl.text = (
+                f"{plan['label']} in {plan['country_name']}: targets "
+                + ", ".join(plan["targets"][:6])
+                + " | hot signals: " + ", ".join(plan["signals"])
+                + " | cities: " + ", ".join(plan["cities"][:6]))
+            ui.notify("Search built - edit keywords if needed, "
+                      "then Start scrape", type="positive")
+        ui.label("All = Maps + OpenStreetMap + web + directories +"
+                 " job postings — free, no"
                  " key. Google Places API is the official Google source and"
                  " needs a key below.").classes("text-xs text-gray-500")
         with ui.row().classes("items-end gap-2 mt-2"):
@@ -812,6 +869,14 @@ def whatsapp_page():
         cap_in = ui.input("Max messages per day",
                           value=cfg.get("wa_daily_cap") or "50").classes("w-48")
         ui.button("Save limits", on_click=save_gap)
+    with ui.row().classes("items-center gap-2 mt-2"):
+        approval_chk = ui.checkbox(
+            "Require my approval before any WhatsApp message sends",
+            value=cfg.get("wa_require_approval") == "1")
+        ui.button("Save approval setting", on_click=lambda: (
+            store.set_setting("wa_require_approval",
+                              "1" if approval_chk.value else "0"),
+            ui.notify("Approval setting saved", type="positive")))
 
     # --- Connect WhatsApp — QR login, right here in this dashboard ---
     ui.label("Connect WhatsApp — scan the QR to log in").classes("text-xl font-bold mt-6")
@@ -1144,6 +1209,7 @@ def whatsapp_page():
             {"name": "template", "label": "Template", "field": "template"},
             {"name": "message", "label": "Message", "field": "message"},
             {"name": "status", "label": "Status", "field": "status"},
+            {"name": "held", "label": "Held?", "field": "held"},
             {"name": "attempts", "label": "Tries", "field": "attempts"},
             {"name": "error", "label": "Error", "field": "error"},
             {"name": "created_at", "label": "Queued", "field": "created_at"},
@@ -1178,6 +1244,13 @@ def whatsapp_page():
         ob_id_in = ui.input("Outbox ID").classes("w-28")
         ui.button("Cancel queued", on_click=do_cancel_outbox)
         ui.button("Retry failed", on_click=do_retry_outbox)
+        ui.button("Approve held", on_click=lambda: (
+            ui.notify("Approved" if store.approve_outbox(
+                int(ob_id_in.value or 0)) else "Nothing held with that ID"),
+            refresh()))
+        ui.button("Approve all held", on_click=lambda: (
+            ui.notify(f"Approved {store.approve_all_held()} held "
+                      "message(s)"), refresh()))
     ui.label("Cancel stops a queued message before it sends; Retry re-queues"
              " a failed one.").classes("text-xs text-gray-500")
 

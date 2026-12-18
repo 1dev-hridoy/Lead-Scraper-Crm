@@ -515,6 +515,24 @@ MIGRATION_COLUMNS = [
     ("outbox", "wa_message_id", "TEXT"),
     ("outbox", "broadcast_id", "INTEGER"),
     ("templates", "niche", "TEXT NOT NULL DEFAULT ''"),
+    ("leads", "country", "TEXT DEFAULT 'BD'"),
+    ("leads", "product_type", "TEXT DEFAULT ''"),
+    ("leads", "latitude", "DOUBLE PRECISION"),
+    ("leads", "longitude", "DOUBLE PRECISION"),
+    ("leads", "hours", "TEXT DEFAULT ''"),
+    ("leads", "email_source", "TEXT DEFAULT ''"),
+    ("leads", "email_mx_ok", "INTEGER"),
+    ("leads", "owner_name", "TEXT DEFAULT ''"),
+    ("leads", "owner_source", "TEXT DEFAULT ''"),
+    ("leads", "social_links", "TEXT DEFAULT ''"),
+    ("leads", "signals", "TEXT DEFAULT ''"),
+    ("leads", "score", "INTEGER DEFAULT 0"),
+    ("leads", "score_tier", "TEXT DEFAULT 'cold'"),
+    ("leads", "score_reason", "TEXT DEFAULT ''"),
+    ("jobs", "country", "TEXT DEFAULT 'BD'"),
+    ("jobs", "product_type", "TEXT DEFAULT ''"),
+    ("jobs", "areas", "TEXT DEFAULT ''"),
+    ("outbox", "held", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 
@@ -578,6 +596,9 @@ INDEX_STATEMENTS = [
     " ON messages (lead_id, created_at)",
     "CREATE INDEX IF NOT EXISTS messages_wa_idx"
     " ON messages (wa_message_id)",
+    "CREATE INDEX IF NOT EXISTS leads_score_idx ON leads (score DESC)",
+    "CREATE INDEX IF NOT EXISTS leads_country_idx ON leads (country, score_tier)",
+    "CREATE INDEX IF NOT EXISTS leads_website_idx ON leads (website)",
 ]
 
 

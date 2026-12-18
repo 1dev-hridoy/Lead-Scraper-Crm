@@ -69,7 +69,7 @@ def test_messages_and_jobs_csv():
              "niche": "pharmacy", "source": "all", "status": "done",
              "found": 5, "saved": 5, "skipped": 0, "error": "",
              "started_at": "2026-11-30", "finished_at": "2026-11-30"}]
-    assert "pharmacy,Dhaka,,pharmacy,all,done,5,5,0" in ex.jobs_to_csv(jobs)
+    assert "pharmacy,Dhaka,,pharmacy,,,all,done,5,5,0" in ex.jobs_to_csv(jobs)
 
 
 def test_analytics_csv_has_sections():

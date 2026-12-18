@@ -232,7 +232,7 @@ def _wait_done(timeout=15):
 
 
 def _fake_driver(found_saved):
-    def run(query, city, max_results, stop, on_lead, log, area=""):
+    def run(query, city, max_results, stop, on_lead, log, area="", **kw):
         return found_saved
     return run
 
@@ -243,6 +243,8 @@ def test_job_all_runs_maps_osm_web(tmp_path, monkeypatch):
     monkeypatch.setattr(job_runner, "scrape_maps", _fake_driver((2, 1)))
     monkeypatch.setattr(job_runner, "scrape_osm", _fake_driver((1, 1)))
     monkeypatch.setattr(job_runner, "scrape_web", _fake_driver((3, 2)))
+    monkeypatch.setattr(job_runner, "scrape_directory", _fake_driver((0, 0)))
+    monkeypatch.setattr(job_runner, "scrape_jobs", _fake_driver((0, 0)))
     job_id = store.create_job("pharmacy", "Dhaka", "pharmacy",
                               "Pharmacy OS", "all", 100)
     ok, _ = job_runner.start_job(job_id)
@@ -262,6 +264,8 @@ def test_job_all_survives_one_failing_source(tmp_path, monkeypatch):
     monkeypatch.setattr(job_runner, "scrape_maps", boom)
     monkeypatch.setattr(job_runner, "scrape_osm", _fake_driver((1, 1)))
     monkeypatch.setattr(job_runner, "scrape_web", _fake_driver((1, 0)))
+    monkeypatch.setattr(job_runner, "scrape_directory", _fake_driver((0, 0)))
+    monkeypatch.setattr(job_runner, "scrape_jobs", _fake_driver((0, 0)))
     job_id = store.create_job("pharmacy", "Dhaka", "pharmacy",
                               "Pharmacy OS", "all", 100)
     ok, _ = job_runner.start_job(job_id)

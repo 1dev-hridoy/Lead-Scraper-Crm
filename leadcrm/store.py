@@ -4,7 +4,11 @@ import json
 import threading
 
 from . import db as _db
+from urllib.parse import urlparse
+
+from .countries import country_code, normalize_phone
 from .phones import normalize_bd_phone
+from .scoring import score_lead
 
 DB_PATH = _db.DB_PATH
 _LOCK = threading.RLock()
@@ -22,51 +26,116 @@ def init_db():
             _db.migrate(c)
 
 
+
+def _domain(website):
+    host = urlparse(website if "://" in (website or "") else "https://" + (website or "")).netloc.lower()
+    return host[4:] if host.startswith("www.") else host
+
+
+def _signals_text(d, existing=""):
+    vals = []
+    for raw in (existing, d.get("signals")):
+        if isinstance(raw, (list, tuple)):
+            vals += [str(x) for x in raw]
+        elif raw:
+            try:
+                parsed = json.loads(raw)
+                vals += parsed if isinstance(parsed, list) else [str(raw)]
+            except Exception:
+                vals += [x.strip() for x in str(raw).split(",") if x.strip()]
+    return json.dumps(sorted(dict.fromkeys(vals)))
+
+
 def upsert_lead(d):
-    """Insert or refresh one scraped lead. Returns (lead_id, is_new)."""
-    phone = normalize_bd_phone(d.get("phone_raw") or d.get("phone"))
+    code = country_code(d.get("country"))
+    phone = normalize_phone(d.get("phone_raw") or d.get("phone"), code)
+    d = dict(d)
+    d["country"] = code
+    d["phone_normalized"] = phone
     with _LOCK:
         with _conn() as c:
+            row = None
             if phone:
                 row = c.execute(
-                    "SELECT id FROM leads WHERE phone_normalized = ?", (phone,)
+                    "SELECT * FROM leads WHERE phone_normalized = ?", (phone,)
                 ).fetchone()
-                if row:
-                    c.execute(
-                        "UPDATE leads SET rating = COALESCE(?, rating),"
-                        " review_count = COALESCE(?, review_count),"
-                        " has_whatsapp = COALESCE(?, has_whatsapp),"
-                        " last_seen = datetime('now'), updated_at = datetime('now')"
-                        " WHERE id = ?",
-                        (d.get("rating"), d.get("review_count"),
-                         d.get("has_whatsapp"), row["id"]),
-                    )
-                    return row["id"], False
-            else:
+            if not row and d.get("website"):
+                dom = _domain(d["website"])
+                if dom:
+                    for cand in c.execute(
+                            "SELECT * FROM leads WHERE website != ''").fetchall():
+                        if _domain(cand["website"]) == dom and (
+                                not phone or not cand["phone_normalized"]
+                                or (cand["business_name"] or "").lower()
+                                == (d.get("business_name") or "").lower()):
+                            row = cand
+                            break
+            if not row and not phone:
                 row = c.execute(
-                    "SELECT id FROM leads WHERE phone_normalized IS NULL"
-                    " AND lower(business_name) = lower(?) AND lower(address) = lower(?)",
+                    "SELECT * FROM leads WHERE phone_normalized IS NULL"
+                    " AND lower(business_name) = lower(?)"
+                    " AND lower(COALESCE(address,'')) = lower(?)",
                     (d.get("business_name", ""), d.get("address", "")),
                 ).fetchone()
-                if row:
-                    return row["id"], False
+            if row:
+                merged = dict(row)
+                for k, v in d.items():
+                    if v not in (None, "", 0):
+                        merged[k] = v
+                merged["signals"] = _signals_text(d, row["signals"] if "signals" in row.keys() else "")
+                score, tier, reason = score_lead(merged)
+                c.execute(
+                    "UPDATE leads SET rating = COALESCE(?, rating),"
+                    " review_count = COALESCE(?, review_count),"
+                    " has_whatsapp = COALESCE(?, has_whatsapp),"
+                    " email = CASE WHEN email='' THEN ? ELSE email END,"
+                    " website = CASE WHEN website='' THEN ? ELSE website END,"
+                    " country = ?, product_type = CASE WHEN product_type=''"
+                    " THEN ? ELSE product_type END,"
+                    " latitude = COALESCE(?, latitude),"
+                    " longitude = COALESCE(?, longitude),"
+                    " hours = CASE WHEN hours='' THEN ? ELSE hours END,"
+                    " social_links = CASE WHEN social_links=''"
+                    " THEN ? ELSE social_links END,"
+                    " signals = ?, score = ?, score_tier = ?,"
+                    " score_reason = ?, last_seen = datetime('now'),"
+                    " updated_at = datetime('now') WHERE id = ?",
+                    (d.get("rating"), d.get("review_count"),
+                     d.get("has_whatsapp"), d.get("email") or "",
+                     d.get("website") or "", code,
+                     d.get("product_type") or "", d.get("latitude"),
+                     d.get("longitude"), d.get("hours") or "",
+                     d.get("social_links") or "", merged["signals"],
+                     score, tier, reason, row["id"]))
+                return row["id"], False
+            d["signals"] = _signals_text(d)
+            score, tier, reason = score_lead(d)
             cur = c.execute(
-                "INSERT INTO leads (business_name, phone_raw, phone_normalized, email,"
-                " website, category, address, city, niche, product_interest,"
-                " rating, review_count, source, has_whatsapp)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (
-                    d.get("business_name", ""), d.get("phone_raw") or d.get("phone"),
-                    phone, d.get("email") or "", d.get("website") or "",
-                    d.get("category") or "", d.get("address") or "",
-                    d.get("city") or "", d.get("niche") or "",
-                    d.get("product_interest") or "", d.get("rating"),
-                    d.get("review_count") or 0, d.get("source") or "maps-scrape",
-                    d.get("has_whatsapp"),
-                ),
-            )
+                "INSERT INTO leads (business_name, phone_raw,"
+                " phone_normalized, email, website, category, address,"
+                " city, niche, product_interest, rating, review_count,"
+                " source, has_whatsapp, country, product_type, latitude,"
+                " longitude, hours, email_source, email_mx_ok, owner_name,"
+                " owner_source, social_links, signals, score, score_tier,"
+                " score_reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,"
+                "?,?,?,?,?,?,?,?,?,?,?)",
+                (d.get("business_name", ""),
+                 d.get("phone_raw") or d.get("phone"), phone,
+                 d.get("email") or "", d.get("website") or "",
+                 d.get("category") or "", d.get("address") or "",
+                 d.get("city") or "", d.get("niche") or "",
+                 d.get("product_interest") or "", d.get("rating"),
+                 d.get("review_count") or 0,
+                 d.get("source") or "maps-scrape", d.get("has_whatsapp"),
+                 code, d.get("product_type") or "", d.get("latitude"),
+                 d.get("longitude"), d.get("hours") or "",
+                 d.get("email_source") or "", d.get("email_mx_ok"),
+                 d.get("owner_name") or "", d.get("owner_source") or "",
+                 d.get("social_links") or "", d["signals"], score, tier,
+                 reason))
             lead_id = cur.lastrowid
-            add_event(lead_id, "scraped", "maps", "", conn=c)
+            add_event(lead_id, "scraped", d.get("source") or "maps", "",
+                      conn=c)
             return lead_id, True
 
 
@@ -113,21 +182,30 @@ def get_stats():
     return {"total": total, "by_status": by_status, "queued": queued, "sent_today": sent_today}
 
 
-def get_leads(search="", status="", niche="", limit=200):
+
+def get_leads(search="", status="", niche="", limit=200, country="",
+              tier="", min_score=0, stage="", product_type="",
+              sort="score"):
     with _LOCK:
         with _conn() as c:
             q = "SELECT * FROM leads WHERE 1=1"
             args = []
             if search:
-                q += " AND (business_name LIKE ? OR phone_raw LIKE ? OR address LIKE ?)"
-                args += [f"%{search}%"] * 3
-            if status:
-                q += " AND status = ?"
-                args.append(status)
-            if niche:
-                q += " AND niche = ?"
-                args.append(niche)
-            q += " ORDER BY id DESC LIMIT ?"
+                q += (" AND (business_name LIKE ? OR phone_raw LIKE ?"
+                      " OR address LIKE ? OR email LIKE ?)")
+                args += [f"%{search}%"] * 4
+            for col, val in (("status", status), ("niche", niche),
+                             ("country", country), ("score_tier", tier),
+                             ("pipeline_stage", stage),
+                             ("product_type", product_type)):
+                if val:
+                    q += f" AND {col} = ?"
+                    args.append(val)
+            if min_score:
+                q += " AND score >= ?"
+                args.append(int(min_score))
+            order = "score DESC, id DESC" if sort == "score" else "id DESC"
+            q += f" ORDER BY {order} LIMIT ?"
             args.append(limit)
             return [dict(r) for r in c.execute(q, args)]
 
@@ -233,8 +311,6 @@ def edit_lead(lead_id, **fields):
     Phone is re-normalized; a bad phone or a phone already on another
     lead is rejected instead of saved.
     """
-    from .phones import normalize_bd_phone
-
     allowed = {"business_name", "email", "website", "city", "niche",
                "product_interest", "category", "address"}
     sets, vals = [], []
@@ -296,17 +372,19 @@ def opt_out_lead(lead_id, reason=""):
 
 def create_job(query, city, niche, product, source, max_results,
                area="", min_rating=None, min_reviews=0, has_phone_only=False,
-               number_type="all"):
+               number_type="all", country="BD", product_type="",
+               areas=""):
     with _LOCK:
         with _conn() as c:
             cur = c.execute(
                 "INSERT INTO jobs (query, city, niche, product, source,"
                 " max_results, area, min_rating, min_reviews, has_phone_only,"
-                " number_type)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                " number_type, country, product_type, areas)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (query, city, niche, product, source, max_results, area,
                  min_rating, min_reviews, 1 if has_phone_only else 0,
-                 number_type or "all"),
+                 number_type or "all", country_code(country),
+                 product_type or "", areas or ""),
             )
             return cur.lastrowid
 
@@ -364,9 +442,11 @@ def enqueue_whatsapp(lead_id, template, params):
             ).fetchone()
             if not lead or lead["status"] == "opted_out" or not lead["phone_normalized"]:
                 return None
+            held = 1 if get_setting("wa_require_approval") == "1" else 0
             cur = c.execute(
-                "INSERT INTO outbox (lead_id, template, params_json) VALUES (?,?,?)",
-                (lead_id, template, json.dumps(params)),
+                "INSERT INTO outbox (lead_id, template, params_json, held)"
+                " VALUES (?,?,?,?)",
+                (lead_id, template, json.dumps(params), held),
             )
             return cur.lastrowid
 
@@ -497,6 +577,8 @@ DEFAULTS = {
     "wa_daily_cap": "50",
     "wa_delay_seconds": "45",
     "wa_verify_token": "leadcrm-verify",
+    "wa_require_approval": "0",
+    "google_places_api_key": "",
 }
 
 
@@ -838,3 +920,53 @@ def get_messages_by_day(days=14):
         d = (today - timedelta(days=i)).isoformat()
         out.append((d, rows.get((d, "out"), 0), rows.get((d, "in"), 0)))
     return out
+
+
+def approve_outbox(outbox_id):
+    with _LOCK:
+        with _conn() as c:
+            cur = c.execute(
+                "UPDATE outbox SET held = 0 WHERE id = ?"
+                " AND status = 'queued' AND held = 1", (outbox_id,))
+            return cur.rowcount > 0
+
+
+def approve_all_held():
+    with _LOCK:
+        with _conn() as c:
+            cur = c.execute(
+                "UPDATE outbox SET held = 0"
+                " WHERE status = 'queued' AND held = 1")
+            return cur.rowcount
+
+
+def enrich_lead(lead_id):
+    from .enrich import enrich_website
+    lead, _ = get_lead(lead_id)
+    if not lead or not lead.get("website"):
+        return None
+    found = enrich_website(lead["website"])
+    merged = dict(lead)
+    for k, v in found.items():
+        if v not in (None, "", []):
+            merged[k] = v
+    merged["signals"] = _signals_text({"signals": found.get("signals")},
+                                      lead.get("signals") or "")
+    score, tier, reason = score_lead(merged)
+    with _LOCK:
+        with _conn() as c:
+            c.execute(
+                "UPDATE leads SET email = CASE WHEN email=''"
+                " THEN ? ELSE email END, email_source = ?,"
+                " email_mx_ok = ?, owner_name = CASE WHEN owner_name=''"
+                " THEN ? ELSE owner_name END, owner_source = ?,"
+                " social_links = CASE WHEN social_links=''"
+                " THEN ? ELSE social_links END, signals = ?, score = ?,"
+                " score_tier = ?, score_reason = ?,"
+                " updated_at = datetime('now') WHERE id = ?",
+                (found["email"], found["email_source"],
+                 found["email_mx_ok"], found["owner_name"],
+                 found["owner_source"], found["social_links"],
+                 merged["signals"], score, tier, reason, lead_id))
+    add_event(lead_id, "enriched", "web", found["email"] or "")
+    return found

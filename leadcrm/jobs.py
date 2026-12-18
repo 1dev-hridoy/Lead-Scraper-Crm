@@ -7,10 +7,11 @@ from .filters import passes_filters
 from .scraper import mock_scrape, scrape_maps
 from .sources_osm import scrape_osm
 from .sources_places import scrape_places
+from .sources_extra import scrape_directory, scrape_jobs
 from .sources_web import scrape_web
 
 
-ALL_SOURCES = ["maps", "osm", "web"]
+ALL_SOURCES = ["maps", "osm", "web", "directory", "jobs"]
 
 _lock = threading.Lock()
 _active = {"job_id": None, "stop": None, "thread": None}
@@ -66,19 +67,24 @@ def recover_stale():
     return len(rows)
 
 
-def _run_source(source, job, stop, on_lead, log, area, places_key):
-    """Run one source driver. Returns (found, saved)."""
-    args = (job["query"], job["city"], job["max_results"], stop, on_lead,
-            log)
-    kw = {"area": area}
+def _run_source(source, job, stop, on_lead, log, area, places_key,
+                query=None):
+    code = job.get("country") or "BD"
+    args = (query or job["query"], job["city"], job["max_results"], stop,
+            on_lead, log)
+    kw = {"area": area, "code": code}
     if source == "maps":
         return scrape_maps(*args, **kw)
     if source == "osm":
         return scrape_osm(*args, **kw)
     if source == "web":
         return scrape_web(*args, **kw)
+    if source == "directory":
+        return scrape_directory(*args, **kw)
+    if source == "jobs":
+        return scrape_jobs(*args, **kw)
     if source == "places":
-        return scrape_places(*args, api_key=places_key, **kw)
+        return scrape_places(*args, api_key=places_key, area=area)
     return mock_scrape(*args, **kw)
 
 
@@ -147,6 +153,8 @@ def _run(job, stop):
                             " skipped, saving numbers unchecked")
             d.setdefault("niche", job["niche"])
             d.setdefault("product_interest", job["product"])
+            d.setdefault("country", job.get("country") or "BD")
+            d.setdefault("product_type", job.get("product_type") or "")
             lead_id, is_new = store.upsert_lead(d)
             counts["found"] += 1
             if is_new:
@@ -173,25 +181,29 @@ def _run(job, stop):
 
         
         found = saved = 0
-
-
         errors = []
-        for src in sources:
-            if stop.is_set():
-                break
-            log(f"Source: {src}")
-            try:
-                f, s = _run_source(src, job, stop, on_lead, log, area,
-                                   places_key)
-                found += f
-                saved += s
-                log(f"Source {src} done: {f} found, {s} new saved")
-            except Exception as e: 
-
-                
-                errors.append((src, e))
-                log(f"Source {src} failed ({e}) — continuing with the"
-                    " next source")
+        queries = [q.strip() for q in
+                   (job["query"] or "").replace(";", chr(10)).splitlines()
+                   if q.strip()] or [job["query"]]
+        areas = [a.strip() for a in
+                 (job.get("areas") or area or "").replace(";", chr(10))
+                 .splitlines() if a.strip()] or [area]
+        for query in queries:
+            for one_area in areas:
+                for src in sources:
+                    if stop.is_set() or saved >= (job["max_results"] or 100):
+                        break
+                    log(f"Source: {src} - {query}"
+                        + (f" - {one_area}" if one_area else ""))
+                    try:
+                        f, s2 = _run_source(src, job, stop, on_lead, log,
+                                            one_area, places_key, query)
+                        found += f
+                        saved += s2
+                        log(f"Source {src} done: {f} found, {s2} new saved")
+                    except Exception as e:
+                        errors.append((src, e))
+                        log(f"Source {src} failed ({e}) - continuing")
         if errors and found == 0 and not stop.is_set():
             raise errors[0][1]
         status = "stopped" if stop.is_set() else "done"

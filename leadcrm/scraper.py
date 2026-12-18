@@ -12,6 +12,7 @@ import re
 import time
 from urllib.parse import quote_plus
 
+from .countries import country, normalize_phone
 from .phones import normalize_bd_phone
 
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -30,7 +31,16 @@ SEL = {
     "category": ['div[role="main"] button.DkEaL', "button.DkEaL"],
     "rating": ['div[role="main"] span.MW4etd', "span.MW4etd"],
     "reviews": ['div[role="main"] span.UY7F9', "span.UY7F9"],
+    "hours": ['button[data-item-id="hours"] div.Io6YTe',
+              'button[data-item-id="hours"]'],
 }
+
+
+def lat_lon_from_href(href):
+    m = re.search(r"!3d(-?[\d.]+)!4d(-?[\d.]+)", href or "")
+    if not m:
+        m = re.search(r"@(-?[\d.]+),(-?[\d.]+)", href or "")
+    return (float(m.group(1)), float(m.group(2))) if m else (None, None)
 
 
 def _pane_locator(page):
@@ -103,7 +113,7 @@ def _num(text):
     return float(m.group(0)) if m else None
 
 
-def extract_detail(page):
+def extract_detail(page, code="BD", href=""):
     """Read the open detail pane into a lead dict (empty strings when missing)."""
     name = _text(page, SEL["name"])
     phone = _phone(page)
@@ -117,12 +127,16 @@ def extract_detail(page):
     return {
         "business_name": name,
         "phone_raw": phone,
-        "phone": normalize_bd_phone(phone),
+        "phone": normalize_phone(phone, code),
         "website": website,
         "address": address,
         "category": category,
         "rating": rating,
         "review_count": reviews,
+        "hours": _text(page, SEL["hours"]),
+        "latitude": lat_lon_from_href(href or getattr(page, "url", ""))[0],
+        "longitude": lat_lon_from_href(href or getattr(page, "url", ""))[1],
+        "country": code,
     }
 
 
@@ -137,7 +151,7 @@ def _go_back(page):
             continue
 
 
-def scrape_maps(query, city, max_results, stop_event, on_lead, log, area=""):
+def scrape_maps(query, city, max_results, stop_event, on_lead, log, area="", code="BD"):
     """Yield-free driver: calls on_lead(dict) for each new business found.
 
     Returns (found, saved) counts. Raises on a fatal browser/page failure
@@ -151,6 +165,7 @@ def scrape_maps(query, city, max_results, stop_event, on_lead, log, area=""):
         parts.append(area)
     if city:
         parts.append(city)
+    parts.append(country(code)["name"])
     search = " in ".join(parts)
     url = "https://www.google.com/maps/search/" + quote_plus(search) + "?hl=en"
     found = saved = 0
@@ -244,7 +259,7 @@ def scrape_maps(query, city, max_results, stop_event, on_lead, log, area=""):
                 try:
                     card.click(timeout=5000)
                     page.wait_for_timeout(1800)
-                    d = extract_detail(page)
+                    d = extract_detail(page, code, href)
                 except Exception as e:
                     log(f"card failed ({e.__class__.__name__}) — skipped")
                     _go_back(page)
@@ -267,7 +282,7 @@ def scrape_maps(query, city, max_results, stop_event, on_lead, log, area=""):
     return found, saved
 
 
-def mock_scrape(query, city, max_results, stop_event, on_lead, log, area=""):
+def mock_scrape(query, city, max_results, stop_event, on_lead, log, area="", code="BD"):
     """Demo source: fake leads, same callback shape, for testing the loop
     (start/stop, CRM, WhatsApp queue) without touching Google."""
     names = [

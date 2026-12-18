@@ -4,7 +4,7 @@ import re
 
 import requests
 
-from .phones import normalize_bd_phone
+from .countries import normalize_phone
 
 UA = {"User-Agent": "lead-scraper-crm/1.0 (business listings; contact: owner)"}
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
@@ -86,7 +86,7 @@ def fetch_overpass(query_text):
         f"Overpass unreachable (tried {len(OVERPASS_URLS)} servers): {last_err}")
 
 
-def elements_to_leads(elements, city, category):
+def elements_to_leads(elements, city, category, code="BD"):
     """Overpass elements -> lead dicts (same shape as the Maps scraper)."""
     leads = []
     for el in elements or []:
@@ -97,7 +97,7 @@ def elements_to_leads(elements, city, category):
         phone_raw = tags.get("phone") or tags.get("contact:phone") or ""
         phone = None
         if phone_raw:
-            phone = normalize_bd_phone(phone_raw.split(";")[0].strip())
+            phone = normalize_phone(phone_raw.split(";")[0].strip(), code)
         website = tags.get("website") or tags.get("contact:website") or ""
         addr_parts = [tags.get("addr:housenumber"), tags.get("addr:street"),
                       tags.get("addr:suburb"), tags.get("addr:city")]
@@ -106,12 +106,17 @@ def elements_to_leads(elements, city, category):
             "website": website,
             "address": ", ".join(p for p in addr_parts if p),
             "category": category, "rating": None, "review_count": 0,
-            "city": city, "source": "osm",
+            "city": city, "source": "osm", "country": code,
+            "latitude": el.get("lat") or (el.get("center") or {}).get("lat"),
+            "longitude": el.get("lon") or (el.get("center") or {}).get("lon"),
+            "hours": tags.get("opening_hours") or "",
+            "email": tags.get("email") or tags.get("contact:email") or "",
+            "social_links": tags.get("contact:facebook") or "",
         })
     return leads
 
 
-def scrape_osm(query, city, max_results, stop_event, on_lead, log, area=""):
+def scrape_osm(query, city, max_results, stop_event, on_lead, log, area="", code="BD"):
     """Driver: same callback shape as scrape_maps. Returns (found, saved)."""
     place = f"{area}, {city}" if area else city
     centre = geocode(place)
@@ -128,7 +133,7 @@ def scrape_osm(query, city, max_results, stop_event, on_lead, log, area=""):
     except Exception as e:  # noqa: BLE001 — one dead source must not kill the job
         log(f"OSM: Overpass is not answering right now ({e}) — skipping")
         return 0, 0
-    leads = elements_to_leads(elements, city, category)
+    leads = elements_to_leads(elements, city, category, code)
     found = saved = 0
     for d in leads:
         if stop_event.is_set() or found >= limit:

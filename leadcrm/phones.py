@@ -1,6 +1,8 @@
 """Bangladeshi mobile normalization — shared by scraper, importer and CRM."""
 import re
 
+from .countries import normalize_phone
+
 BD_MOBILE = re.compile(r"^\+8801[3-9]\d{8}$")
 
 
@@ -27,6 +29,10 @@ def normalize_bd_phone(raw):
     else:
         return None
     return out if BD_MOBILE.match(out) else None
+
+
+def normalize_phone_for(raw, code="BD"):
+    return normalize_phone(raw, code)
 
 
 def wa_id_from_phone(normalized):

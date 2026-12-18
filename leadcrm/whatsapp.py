@@ -237,7 +237,8 @@ def _pump_once():
 
 
 
-    row = next((r for r in reversed(rows) if r["status"] == "queued"), None)
+    row = next((r for r in reversed(rows) if r["status"] == "queued"
+                and not r.get("held")), None)
     if not row:
         return
     lead, _ = store.get_lead(row["lead_id"])

@@ -43,6 +43,45 @@ One loop, three parts:
    only** (each number is checked live through WAHA first — no message
    is sent for the check; a number that isn't on WhatsApp is skipped).
 
+## Lead search by product type, per country
+
+On the Scrape Jobs page, describe the **type of SaaS product** you sell
+(for example "HRIS / HR software", "pharmacy software", "repair shop
+software", "chat commerce", or any other SaaS in your own words), pick a
+**country** and city, and press **Build search**. The app derives the
+target business types, search keywords (including local-language words
+for the country) and hot-lead signals for that product type. Everything
+stays editable before scraping: keywords are one per line, and extra
+areas can be listed one per line for a multi-area run.
+
+Countries built in: Bangladesh (done in most depth), India, Pakistan,
+Nepal, Sri Lanka, Malaysia, Indonesia, UAE, Saudi Arabia, United
+States and United Kingdom. Each drives city suggestions, phone
+country-code normalization/validation and local keywords.
+
+Sources: Google Maps (with latitude/longitude and opening hours),
+OpenStreetMap Overpass, web search, public business **directories**,
+and **job postings** (a company hiring HR/admin staff is a hot signal
+for HR software). Google Places API stays opt-in with your own key.
+Website enrichment reads public homepage/contact/about/team pages for
+email (with an MX check), social page links and an owner name,
+respecting robots.txt. No login-walled scraping, no evasion tooling.
+
+Every lead gets a transparent **score (0-100) with reasons** and a
+hot / warm / cold tier: phone, WhatsApp presence, website, email + MX,
+rating, reviews, address, owner found, social page, and signals such
+as hiring, multiple branches, a Facebook page with no chat widget.
+Leads dedupe across sources by phone, website domain, or name+area.
+The Leads page filters by country and tier and sorts hot first;
+CSV/Excel/JSON export includes score, tier, reasons, signals, product
+type and country.
+
+WhatsApp safety: turn on **"Require my approval before any WhatsApp
+message sends"** on the WhatsApp page and queued messages are held
+until you approve them (one by one or all held). The daily cap and
+send gap still apply after approval.
+
+
 ## Quick start
 
 **Docker (recommended for a server):**

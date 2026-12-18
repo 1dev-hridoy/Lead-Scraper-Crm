@@ -10,7 +10,7 @@ import requests
 
 
 
-from .phones import normalize_bd_phone
+from .countries import normalize_phone
 
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
                     "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"}
@@ -108,7 +108,7 @@ def clean_title(raw):
     return text
 
 
-def extract_site(url):
+def extract_site(url, code="BD"):
     """Fetch one business website -> {name, phone, email} or None.
 
     None means the page had no BD phone number (useless for WhatsApp
@@ -121,7 +121,7 @@ def extract_site(url):
         return None
     phone = phone_raw = None
     for cand in PHONE_CANDIDATE_RE.findall(html):
-        n = normalize_bd_phone(cand)
+        n = normalize_phone(cand, code)
         if n:
             phone, phone_raw = n, cand.strip()
             break
@@ -137,7 +137,7 @@ def extract_site(url):
             "email": emails[0] if emails else ""}
 
 
-def scrape_web(query, city, max_results, stop_event, on_lead, log, area=""):
+def scrape_web(query, city, max_results, stop_event, on_lead, log, area="", code="BD"):
     """Driver: same callback shape as scrape_maps. Returns (found, saved)."""
     q = f"{query} in {area}, {city}" if area else f"{query} in {city}"
     try:
@@ -152,7 +152,10 @@ def scrape_web(query, city, max_results, stop_event, on_lead, log, area=""):
         if stop_event.is_set() or found >= int(max_results or 100):
             break
         try:
-            site = extract_site(url)
+            try:
+                site = extract_site(url, code)
+            except TypeError:
+                site = extract_site(url)
         except Exception:
             continue
         if not site:
